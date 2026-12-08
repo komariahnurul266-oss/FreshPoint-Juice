@@ -7,7 +7,9 @@ const app = express();
 const port = Number(process.env.PORT || 5000);
 const frontendOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173'];
 const locationTypes = ['BUSINESS', 'CAMPUS', 'CUSTOMER', 'POTENTIAL_CUSTOMER'];
-const outletCoordinates = { latitude: -2.1291, longitude: 106.1100 };
+const ORIGIN_LAT = -2.1316;
+const ORIGIN_LNG = 106.1169;
+const outletCoordinates = { latitude: ORIGIN_LAT, longitude: ORIGIN_LNG };
 const canonicalProducts = [
   { fruit: 'alpukat', juice_name: 'Jus Alpukat Kocok', price: 12000 },
   { fruit: 'jeruk', juice_name: 'Jus Jeruk Peras', price: 9000 },
@@ -53,6 +55,7 @@ function positiveId(value, label) {
 }
 
 function distanceToOutlet(latitude, longitude) {
+  if (!isValidCoordinate(latitude, longitude)) return 0;
   const radians = (degrees) => degrees * Math.PI / 180;
   const lat1 = radians(outletCoordinates.latitude);
   const lat2 = radians(latitude);
@@ -63,11 +66,16 @@ function distanceToOutlet(latitude, longitude) {
   return 6371 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
 }
 
+function isValidCoordinate(latitude, longitude) {
+  return Number.isFinite(latitude) && Number.isFinite(longitude)
+    && latitude >= -90 && latitude <= 90
+    && longitude >= -180 && longitude <= 180
+    && (latitude !== 0 || longitude !== 0);
+}
+
 function deliveryFeeForDistance(distance) {
   const numericDistance = Math.max(0, Number(distance) || 0);
-  const roundedKm = Math.ceil(numericDistance);
-  const ratePerKm = numericDistance > 20 ? 2500 : 2000;
-  return roundedKm === 0 ? 2000 : roundedKm * ratePerKm;
+  return Math.min(3000 + Math.ceil(numericDistance) * 2000, 15000);
 }
 
 function packagePrice(product, sizeOption) {
@@ -336,11 +344,15 @@ app.post('/api/transactions', async (req, res, next) => {
     transactionStarted = true;
     const [[user]] = await connection.execute('SELECT user_id, full_name FROM users WHERE user_id = ?', [userId]);
     const [[location]] = await connection.execute(
-      'SELECT location_id, location_name, ST_Y(coordinates) AS latitude, ST_X(coordinates) AS longitude FROM geospatial_locations WHERE location_id = ?',
+      'SELECT location_id, location_name, distance_from_campus_km, ST_Y(coordinates) AS latitude, ST_X(coordinates) AS longitude FROM geospatial_locations WHERE location_id = ?',
       [locationId]
     );
     if (!user || !location) throw httpError(400, 'Pelanggan atau lokasi tidak ditemukan.');
-    const distance = distanceToOutlet(Number(location.latitude), Number(location.longitude));
+    const latitude = Number(location.latitude);
+    const longitude = Number(location.longitude);
+    const storedDistance = Math.max(0, Number(location.distance_from_campus_km) || 0);
+    const distance = isValidCoordinate(latitude, longitude)
+      ? distanceToOutlet(latitude, longitude) : storedDistance;
     const deliveryRequested = req.body.include_delivery_fee === true;
     const deliveryFee = deliveryRequested ? deliveryFeeForDistance(distance) : 0;
 

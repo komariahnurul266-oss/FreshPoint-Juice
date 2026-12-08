@@ -7,7 +7,9 @@ import {
 import { CircleMarker, MapContainer, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 
 const API = 'http://localhost:5000/api';
-const outletCoordinates = { latitude: -2.1291, longitude: 106.1100 };
+const ORIGIN_LAT = -2.1316;
+const ORIGIN_LNG = 106.1169;
+const outletCoordinates = { latitude: ORIGIN_LAT, longitude: ORIGIN_LNG };
 const center = [outletCoordinates.latitude, outletCoordinates.longitude];
 const adminWhatsAppNumber = String(import.meta.env.VITE_ADMIN_WHATSAPP_NUMBER || '').replace(/\D/g, '');
 const productImageStorageKey = 'freshpoint_product_images';
@@ -28,11 +30,14 @@ const transferAccount = {
   accountName: 'Nurul Komariah',
   isMasked: !configuredBankAccountNumber || /X/i.test(configuredBankAccountNumber)
 };
-const qrisImageSources = ['/qris-freshpoint.png', '/qris-freshpoint.jpg', '/qris-freshpoint.jpeg'];
 const maxQrisUploadBytes = 1.5 * 1024 * 1024;
 const maxStoredQrisBytes = 900 * 1024;
 const maxQrisImageDimension = 1600;
 const minQrisImageDimension = 640;
+function isValidQrisImageSource(source) {
+  return typeof source === 'string'
+    && (/^data:image\//i.test(source) || source.startsWith('/'));
+}
 const tabs = [
   { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
   { id: 'pos', label: 'Kasir / POS', icon: ShoppingBag },
@@ -197,6 +202,8 @@ function readLocalStoreSettings() {
   } catch {
     qrisImageData = '';
   }
+  const savedQrisImageData = isValidQrisImageSource(saved.qrisImageData)
+    ? saved.qrisImageData : '';
   return {
     ...defaultStoreSettings,
     ...saved,
@@ -204,7 +211,7 @@ function readLocalStoreSettings() {
     outOfStockIds: Array.isArray(saved.outOfStockIds)
       ? [...new Set(saved.outOfStockIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
       : [],
-    qrisImageData: saved.qrisImageData || qrisImageData
+    qrisImageData: isValidQrisImageSource(qrisImageData) ? qrisImageData : savedQrisImageData
   };
 }
 function persistLocalStoreSettings(settings) {
@@ -242,6 +249,7 @@ function getPaymentProofForTransaction(paymentProofs, transactionId) {
   return saved.startsWith('ref:') ? paymentProofs[saved.slice(4)] || '' : saved;
 }
 function distanceToOutlet(latitude, longitude) {
+  if (!isValidCoordinate(latitude, longitude)) return 0;
   const radians = (degrees) => degrees * Math.PI / 180;
   const lat1 = radians(outletCoordinates.latitude);
   const lat2 = radians(latitude);
@@ -251,21 +259,23 @@ function distanceToOutlet(latitude, longitude) {
     + Math.cos(lat1) * Math.cos(lat2) * Math.sin(deltaLongitude / 2) ** 2;
   return 6371 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
 }
+function isValidCoordinate(latitude, longitude) {
+  return Number.isFinite(latitude) && Number.isFinite(longitude)
+    && latitude >= -90 && latitude <= 90
+    && longitude >= -180 && longitude <= 180
+    && (latitude !== 0 || longitude !== 0);
+}
 function locationDistanceFromOutlet(location) {
+  const savedDistance = Math.max(0, Number(location?.distance_from_campus_km) || 0);
   if (!location || location.latitude == null || location.longitude == null
-    || location.latitude === '' || location.longitude === '') {
-    return Math.max(0, Number(location?.distance_from_campus_km) || 0);
-  }
-  const latitude = Number(location?.latitude);
-  const longitude = Number(location?.longitude);
-  if (Number.isFinite(latitude) && Number.isFinite(longitude)) return distanceToOutlet(latitude, longitude);
-  return Math.max(0, Number(location?.distance_from_campus_km) || 0);
+    || location.latitude === '' || location.longitude === '') return savedDistance;
+  const latitude = Number(location.latitude);
+  const longitude = Number(location.longitude);
+  return isValidCoordinate(latitude, longitude) ? distanceToOutlet(latitude, longitude) : savedDistance;
 }
 function deliveryFeeForDistance(distance) {
   const numericDistance = Math.max(0, Number(distance) || 0);
-  const roundedKm = Math.ceil(numericDistance);
-  const ratePerKm = numericDistance > 20 ? 2500 : 2000;
-  return roundedKm === 0 ? 2000 : roundedKm * ratePerKm;
+  return Math.min(3000 + Math.ceil(numericDistance) * 2000, 15000);
 }
 function googleMapsDirectionsUrl(latitude, longitude) {
   return `https://www.google.com/maps/dir/?api=1&origin=${latitude},${longitude}&destination=${outletCoordinates.latitude},${outletCoordinates.longitude}`;
@@ -1334,7 +1344,8 @@ function CustomerPage({ products, productImages, qrisImage, storeSettings, custo
       : savedLocation;
   const distance = selectedLocation ? locationDistanceFromOutlet(selectedLocation) : 0;
   const outsideMainDeliveryZone = requiresDelivery && Boolean(selectedLocation) && distance > 20;
-  const deliveryFee = requiresDelivery && selectedLocation ? deliveryFeeForDistance(distance) : 0;
+  const deliveryFee = requiresDelivery && selectedLocation && cartItems.length
+    ? deliveryFeeForDistance(distance) : 0;
   const checkoutTotal = total + deliveryFee;
   const outOfStockIds = new Set((storeSettings?.outOfStockIds || []).map(Number));
   const cartHasOutOfStock = cartItems.some(({ product }) => outOfStockIds.has(Number(product.product_id)));
@@ -1442,8 +1453,8 @@ function CustomerPage({ products, productImages, qrisImage, storeSettings, custo
           {selectedLocation && <div className="mb-4 rounded-xl bg-avocado-50 p-3 text-xs">
             <p className="m-0 flex items-center gap-1.5 font-semibold text-avocado-700"><MapPin size={14} />{selectedLocation.location_name}</p>
             {requiresDelivery && <p className="mb-0 mt-1 text-stone-600">Jarak dari outlet: {distance.toFixed(2)} km</p>}
-            {outsideMainDeliveryZone && <p className="mb-0 mt-2 inline-flex rounded-full bg-orange-100 px-2.5 py-1 text-[10px] font-bold text-orange-800">Pengantaran Jarak Jauh (&gt; 20 km) — Tarif Khusus</p>}
-            <p className="mb-0 mt-1 text-stone-600">Estimasi ongkir: {currency(deliveryFee)} <span className="text-stone-400">({distance > 20 ? 'Rp2.500' : 'Rp2.000'}/km, dibulatkan ke atas; minimum Rp2.000)</span></p>
+            {outsideMainDeliveryZone && <p className="mb-0 mt-2 inline-flex rounded-full bg-orange-100 px-2.5 py-1 text-[10px] font-bold text-orange-800">Jarak pengantaran jauh (&gt; 20 km)</p>}
+            <p className="mb-0 mt-1 text-stone-600">Estimasi ongkir: {currency(deliveryFee)} <span className="text-stone-400">(Rp3.000 + Rp2.000/km, dibulatkan ke atas; maks. Rp15.000)</span></p>
             {requiresDelivery && selectedLocation.latitude != null && selectedLocation.longitude != null && <a href={googleMapsDirectionsUrl(selectedLocation.latitude, selectedLocation.longitude)} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 font-semibold text-avocado-700">Buka Rute di Google Maps</a>}
           </div>}
           <div className="max-h-64 space-y-3 overflow-y-auto border-y border-stone-100 py-4">
@@ -1543,33 +1554,21 @@ function PaymentMethodPicker({ method, onChange, total, qrisImage }) {
   const [copyMessage, setCopyMessage] = useState('');
   const [qrisDownloadError, setQrisDownloadError] = useState('');
   const [qrisImageFailed, setQrisImageFailed] = useState(false);
-  const [qrisSourceIndex, setQrisSourceIndex] = useState(qrisImage ? -1 : 0);
   const [qrisPreviewOpen, setQrisPreviewOpen] = useState(false);
   const selectedMethod = paymentMethods.find((item) => item.id === method) || paymentMethods[0];
   const accountNumber = transferAccount.number;
-  const qrisSource = qrisImage && qrisSourceIndex === -1
-    ? qrisImage
-    : qrisImageSources[Math.max(0, qrisSourceIndex)];
+  const qrisSource = isValidQrisImageSource(qrisImage) ? qrisImage : '';
   const displayedQrisSource = qrisImageFailed ? '' : qrisSource;
   const qrisAvailable = Boolean(displayedQrisSource);
-  const uploadedQrisFormat = qrisImage.match(/^data:image\/([^;]+)/)?.[1]
-    || qrisImage.match(/\.(png|jpe?g)(?:[?#]|$)/i)?.[1]
+  const qrisDownloadExtension = displayedQrisSource.match(/^data:image\/([^;]+)/i)?.[1]
+    ?.replace('jpeg', 'jpg')
+    || displayedQrisSource.match(/\.(png|jpe?g)(?:[?#]|$)/i)?.[1]
     || 'png';
-  const qrisDownloadExtension = qrisImage && qrisSourceIndex === -1
-      ? uploadedQrisFormat.replace('jpeg', 'jpg')
-      : qrisImageSources[Math.max(0, qrisSourceIndex)].split('.').pop();
   useEffect(() => {
-    setQrisSourceIndex(qrisImage ? -1 : 0);
     setQrisImageFailed(false);
   }, [qrisImage]);
   function handleQrisImageError() {
-    if (qrisImage && qrisSourceIndex === -1) {
-      setQrisSourceIndex(0);
-    } else if (qrisSourceIndex < qrisImageSources.length - 1) {
-      setQrisSourceIndex((index) => index + 1);
-    } else {
-      setQrisImageFailed(true);
-    }
+    setQrisImageFailed(true);
   }
   async function copyAccountNumber() {
     if (!accountNumber) return;
@@ -1581,24 +1580,24 @@ function PaymentMethodPicker({ method, onChange, total, qrisImage }) {
     } catch {
       setCopyMessage('Gagal menyalin nomor rekening dari browser ini.');
     }
-    async function downloadQris(event) {
-      event.preventDefault();
-      setQrisDownloadError('');
-      try {
-        const response = await fetch(displayedQrisSource);
-        if (!response.ok) throw new Error('Server gagal menyediakan gambar QRIS untuk diunduh.');
-        const imageBlob = await response.blob();
-        const objectUrl = URL.createObjectURL(imageBlob);
-        const downloadLink = document.createElement('a');
-        downloadLink.href = objectUrl;
-        downloadLink.download = `qris-freshpoint.${qrisDownloadExtension}`;
-        document.body.appendChild(downloadLink);
-        downloadLink.click();
-        downloadLink.remove();
-        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-      } catch (downloadError) {
-        setQrisDownloadError(downloadError instanceof Error ? downloadError.message : 'QRIS gagal diunduh.');
-      }
+  }
+  async function downloadQris(event) {
+    event.preventDefault();
+    setQrisDownloadError('');
+    try {
+      const response = await fetch(displayedQrisSource);
+      if (!response.ok) throw new Error('Server gagal menyediakan gambar QRIS untuk diunduh.');
+      const imageBlob = await response.blob();
+      const objectUrl = URL.createObjectURL(imageBlob);
+      const downloadLink = document.createElement('a');
+      downloadLink.href = objectUrl;
+      downloadLink.download = `qris-freshpoint.${qrisDownloadExtension}`;
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+      downloadLink.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (downloadError) {
+      setQrisDownloadError(downloadError instanceof Error ? downloadError.message : 'QRIS gagal diunduh.');
     }
   }
   return <>
@@ -1621,11 +1620,11 @@ function PaymentMethodPicker({ method, onChange, total, qrisImage }) {
     </div>}
     {method === 'cod' && <p className="mb-0 mt-3 rounded-xl bg-orange-50 p-3 text-xs text-orange-900">Pembayaran dilakukan langsung kepada kurir saat jus tiba.</p>}
     {method === 'qris' && <div className="mt-3 rounded-2xl border border-emerald-100 bg-white p-3 text-center">
-      <QrisPaymentCard total={total} qrisSource={displayedQrisSource} onImageError={handleQrisImageError} />
+      <QrisPaymentCard qrisSource={displayedQrisSource} onImageError={handleQrisImageError} />
       <p className="mb-0 mt-3 text-xs leading-5 text-stone-600">
         {qrisAvailable
           ? 'Scan QRIS di atas menggunakan GoPay, OVO, DANA, ShopeePay, LinkAja, atau Mobile Banking, lalu unggah bukti bayar di bawah ini.'
-          : 'QRIS merchant belum tersedia. Silakan hubungi FreshPoint atau pilih metode pembayaran lain.'}
+          : 'QRIS merchant belum tersedia. Placeholder di atas tidak dapat dipindai untuk pembayaran; hubungi FreshPoint atau pilih metode lain.'}
       </p>
       <p className="mb-0 mt-2 text-xs text-stone-500">Nominal yang harus dibayar</p>
       <p className="m-0 text-lg font-extrabold text-avocado-700">{currency(total)}</p>
@@ -1646,59 +1645,27 @@ function PaymentMethodPicker({ method, onChange, total, qrisImage }) {
   </>;
 }
 
-function QrisPaymentCard({ total, qrisSource, onImageError }) {
-  return <article className="qris-payment-card relative mx-auto w-full max-w-[340px] overflow-hidden rounded-[1.65rem] border border-[#e7dfc2] bg-[#fff9e9] p-3 text-center shadow-lg">
-    <svg aria-hidden="true" viewBox="0 0 360 620" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full">
-      <g opacity=".8">
-        <path d="M-25 135Q15 95 59 133L45 172Q9 188-25 163Z" fill="#f47b73" stroke="#54824b" strokeWidth="8" />
-        <path d="M-17 145l8 5m18-14 3 8m16-2 2 7" stroke="#633c2d" strokeWidth="4" strokeLinecap="round" />
-        <ellipse cx="350" cy="142" rx="39" ry="56" fill="#ffb632" transform="rotate(25 350 142)" />
-        <path d="M345 87q15-24 34-15-9 19-28 24" fill="#56864a" />
-        <ellipse cx="13" cy="339" rx="33" ry="50" fill="#82aa4f" transform="rotate(24 13 339)" />
-        <ellipse cx="13" cy="339" rx="11" ry="16" fill="#76513b" transform="rotate(24 13 339)" />
-        <path d="M322 354Q352 326 385 355L373 396Q344 410 315 386Z" fill="#f47b73" stroke="#54824b" strokeWidth="8" />
-        <path d="M326 362l8 4m15-14 3 8m15 1 2 7" stroke="#633c2d" strokeWidth="4" strokeLinecap="round" />
-        <ellipse cx="3" cy="526" rx="39" ry="55" fill="#ffb632" transform="rotate(25 3 526)" />
-        <path d="M-1 472q15-24 34-15-9 19-28 24" fill="#56864a" />
-        <path d="M-15 588Q21 550 62 587L49 628Q14 642-19 617Z" fill="#f47b73" stroke="#54824b" strokeWidth="8" />
-        <ellipse cx="345" cy="582" rx="33" ry="50" fill="#82aa4f" transform="rotate(24 345 582)" />
-        <ellipse cx="345" cy="582" rx="11" ry="16" fill="#76513b" transform="rotate(24 345 582)" />
-      </g>
-    </svg>
-    <div className="relative z-10">
-      <header className="px-2 pb-3 pt-1">
-        <p className="m-0 text-xl font-black tracking-[.08em] text-[#315d35] sm:text-2xl">FRESHPOINT JUICE</p>
-        <p className="mb-0 mt-1 text-[10px] font-medium tracking-wide text-[#514b39] sm:text-xs">Segar Alami Setiap Tegukan — Harga Mahasiswa</p>
-      </header>
-      <div className="rounded-[1.35rem] bg-white px-3 pb-3 pt-3 shadow-[0_8px_24px_rgba(74,74,45,.12)] sm:px-4">
-        <p className="m-0 text-[1.7rem] font-black leading-none tracking-[-.08em] text-black">QRIS</p>
-        <div className="mx-auto mt-3 flex aspect-square w-full max-w-[228px] items-center justify-center rounded-[1.3rem] border-[3px] border-[#9fbd77] bg-white p-2">
-          {qrisSource
-            ? <img src={qrisSource} onError={onImageError} alt="Kode QRIS merchant FreshPoint Juice" className="h-full w-full object-contain" />
-            : <div className="flex h-full w-full flex-col items-center justify-center rounded-xl bg-[#f7f8f2] px-4 text-emerald-900">
-              <QrCode size={55} strokeWidth={1.5} aria-hidden="true" />
-              <p className="mb-0 mt-2 text-xs font-bold">QRIS merchant belum disetel</p>
-              <p className="mb-0 mt-1 text-[10px] leading-4 text-stone-500">Admin perlu mengunggah kode resmi yang dapat dipindai.</p>
-            </div>}
-        </div>
-        <p className="mb-0 mt-3 text-base font-extrabold tracking-tight text-stone-950 sm:text-lg">{currency(total)}</p>
-        <p className="mb-0 mt-0.5 text-xs font-black tracking-[.18em] text-stone-900">TOTAL BAYAR</p>
-        <div className="mt-3 border-t border-[#eee6cf] pt-2.5">
-          <p className="m-0 text-xs font-extrabold tracking-wide text-stone-900">NURUL KOMARIAH</p>
-          <p className="mb-0 mt-0.5 text-[10px] text-stone-500">(the owner)</p>
-        </div>
-        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 border-t border-[#f1ead8] pt-2.5 text-[10px] font-extrabold">
-          <span className="text-red-700">GPN</span>
-          <span className="text-orange-600">ShopeePay</span>
-          <span className="text-sky-700">GoPay</span>
-          <span className="text-violet-800">OVO</span>
-          <span className="text-blue-700">DANA</span>
-          <span className="text-red-700">LinkAja</span>
-          <span className="text-stone-600">Mobile Banking</span>
-        </div>
-      </div>
-    </div>
-  </article>;
+function QrisPaymentCard({ qrisSource, onImageError }) {
+  return <div className="mx-auto max-w-[240px] rounded-2xl border bg-white p-4 shadow-sm">
+    {qrisSource ? <img
+      src={qrisSource}
+      onError={onImageError}
+      alt="Kode QRIS merchant FreshPoint Juice"
+      className="aspect-square w-full object-contain"
+    /> : <svg
+      role="img"
+      aria-label="Placeholder QRIS, bukan kode pembayaran"
+      viewBox="0 0 29 29"
+      className="aspect-square w-full"
+      shapeRendering="crispEdges"
+    >
+      <rect width="29" height="29" fill="#fff" />
+      <path d="M1 1h7v7H1zM21 1h7v7h-7zM1 21h7v7H1z" fill="#111827" />
+      <path d="M2 2h5v5H2zM22 2h5v5h-5zM2 22h5v5H2z" fill="#fff" />
+      <path d="M3 3h3v3H3zM23 3h3v3h-3zM3 23h3v3H3z" fill="#111827" />
+      <path d="M10 1h2v2h-2zM14 1h1v3h-1zM17 2h2v1h-2zM10 5h1v2h-1zM13 6h2v1h-2zM17 5h1v3h-1zM20 10h2v1h-2zM24 10h2v2h-2zM10 10h2v2h-2zM14 10h1v3h-1zM17 11h2v1h-2zM3 10h2v1H3zM6 12h2v2H6zM1 14h3v1H1zM5 16h2v2H5zM9 15h2v2H9zM12 14h1v2h-1zM15 16h2v1h-2zM19 14h2v2h-2zM23 15h2v1h-2zM27 13h1v3h-1zM10 19h2v1h-2zM14 19h3v2h-3zM19 19h1v2h-1zM23 19h2v2h-2zM10 23h1v3h-1zM13 23h2v1h-2zM17 24h2v2h-2zM21 23h1v3h-1zM25 25h3v2h-3zM14 27h2v1h-2zM18 28h2v1h-2z" fill="#111827" />
+    </svg>}
+  </div>;
 }
 
 function PaymentProofUploader({ proof, onChange }) {
@@ -1946,7 +1913,8 @@ function PosPage({ products, productImages, qrisImage, storeSettings, users, loc
   const requiresDelivery = paymentMethod !== 'cash';
   const distance = selectedLocation ? locationDistanceFromOutlet(selectedLocation) : 0;
   const outsideMainDeliveryZone = requiresDelivery && Boolean(selectedLocation) && distance > 20;
-  const deliveryFee = requiresDelivery && selectedLocation ? deliveryFeeForDistance(distance) : 0;
+  const deliveryFee = requiresDelivery && selectedLocation && cartItems.length
+    ? deliveryFeeForDistance(distance) : 0;
   const totalWithDelivery = total + deliveryFee;
   const cartHasOutOfStock = cartItems.some(({ product }) => storeSettings.outOfStockIds.includes(Number(product.product_id)));
   const setQuantity = (id, sizeOption, value) => setCart((current) => {
@@ -1993,7 +1961,7 @@ function PosPage({ products, productImages, qrisImage, storeSettings, users, loc
       {selectedLocation?.latitude != null && selectedLocation?.longitude != null && <a href={googleMapsDirectionsUrl(selectedLocation.latitude, selectedLocation.longitude)} target="_blank" rel="noreferrer" className="-mt-3 mb-4 inline-flex text-xs font-semibold text-avocado-700">Buka Rute di Google Maps</a>}
       {requiresDelivery && selectedLocation && <div className="mb-4 rounded-xl bg-avocado-50 p-3 text-xs">
         <p className="m-0 text-stone-700">Jarak dari outlet: {distance.toFixed(2)} km</p>
-        {outsideMainDeliveryZone && <p className="mb-0 mt-2 inline-flex rounded-full bg-orange-100 px-2.5 py-1 font-bold text-orange-800">Pengantaran Jarak Jauh (&gt; 20 km) — Tarif Khusus</p>}
+        {outsideMainDeliveryZone && <p className="mb-0 mt-2 inline-flex rounded-full bg-orange-100 px-2.5 py-1 font-bold text-orange-800">Jarak pengantaran jauh (&gt; 20 km)</p>}
         <p className="mb-0 mt-1 text-stone-700">Ongkir: {currency(deliveryFee)}</p>
       </div>}
       <div className="max-h-64 space-y-3 overflow-y-auto border-y border-stone-100 py-4">
