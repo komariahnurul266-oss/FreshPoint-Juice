@@ -1,0 +1,112 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #263322;
+  background: #f6f8f2;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+.product-menu-photo { display: block; width: 100%; height: 100%; object-fit: contain; }
+.product-menu-photo.object-cover { object-fit: cover; }
+.leaflet-container { z-index: 0; font: inherit; }
+.leaflet-popup-content-wrapper { border-radius: 12px; }
+.fresh-login {
+  background:
+    radial-gradient(circle at 8% 8%, rgba(46, 125, 50, .08), transparent 25rem),
+    radial-gradient(circle at 95% 92%, rgba(234, 179, 8, .08), transparent 28rem),
+    #f6f8f3;
+}
+.login-shell {
+  min-height: min(42rem, calc(100vh - 3rem));
+  min-height: min(42rem, calc(100svh - 3rem));
+}
+.login-promo {
+  isolation: isolate;
+  background: linear-gradient(135deg, #1B5E20 0%, #2E7D32 54%, #144318 100%);
+}
+.login-pattern {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  background-image: radial-gradient(rgba(255,255,255,.12) .7px, transparent .7px);
+  background-size: 20px 20px;
+  opacity: .3;
+}
+.login-pattern::before,
+.login-pattern::after {
+  position: absolute;
+  border: 1px solid rgba(255,255,255,.25);
+  border-radius: 9999px;
+  content: "";
+}
+.login-pattern::before {
+  top: -8rem;
+  right: -7rem;
+  width: 20rem;
+  height: 20rem;
+  box-shadow: 0 0 0 1.5rem rgba(255,255,255,.04), 0 0 0 3rem rgba(255,255,255,.025);
+}
+.login-pattern::after {
+  bottom: -12rem;
+  left: -7rem;
+  width: 19rem;
+  height: 19rem;
+  box-shadow: 0 0 0 1.25rem rgba(255,255,255,.035), 0 0 0 2.5rem rgba(255,255,255,.025);
+}
+.login-promo-copy { display: flex; flex-direction: column; justify-content: center; }
+.login-fruit-stage { min-height: 9rem; align-items: center; }
+.login-fruit-illustration {
+  display: block;
+  width: 10.5rem;
+  max-width: 100%;
+  height: auto;
+  filter: drop-shadow(0 .9rem .9rem rgba(6, 40, 20, .24));
+}
+.login-juice-mark {
+  border: 1px solid #ffedd5;
+  background: linear-gradient(145deg, #fff7ed, #ffedd5);
+  box-shadow: 0 8px 18px rgba(234, 88, 12, .12);
+}
+.customer-store { background: #f6f8f2; }
+.customer-hero {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(circle at 88% 22%, rgba(255,255,255,.14) 0 1px, transparent 2px),
+    linear-gradient(120deg, #3e5928 0%, #527431 55%, #668d3c 100%);
+}
+.customer-hero::after {
+  position: absolute;
+  z-index: -1;
+  right: 3%;
+  bottom: -2.7rem;
+  content: "🍹";
+  font-size: 11rem;
+  opacity: .32;
+  transform: rotate(-12deg);
+}
+@media (max-width: 640px) {
+  .login-shell { min-height: 0; }
+  .login-fruit-stage { min-height: 7rem; }
+  .login-fruit-illustration { width: 8rem; }
+  .customer-hero::after { right: -1rem; bottom: -1.5rem; font-size: 7rem; }
+}
+@media (min-width: 1024px) and (max-height: 800px) {
+  .login-shell { min-height: 0; }
+  .login-promo { padding-top: 2rem; padding-bottom: 2rem; }
+  .login-form-panel { padding: 1.25rem; }
+  .login-fruit-stage { min-height: 6.5rem; }
+  .login-fruit-illustration { width: 7.5rem; }
+  .login-benefits { padding-top: .75rem; }
+  .login-benefits > div { gap: .375rem; }
+  .login-benefits > div > div { padding-top: .375rem; padding-bottom: .375rem; }
+}
